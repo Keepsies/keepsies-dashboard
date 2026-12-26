@@ -40,6 +40,16 @@ The node must also allow the page's origin, exactly as the browser shows it
 Then restart the node. Without the listing, the browser blocks every
 request and the page reports that the node refused it.
 
+A page served together with its node can name it in a `nodes.json` beside
+`index.html`, so the first screen asks only for the token:
+
+```json
+[{"name": "Lattice node", "url": "/node", "tokenHint": "Where its token is"}]
+```
+
+`url` may be relative to the page, for a proxy that serves the node's operator
+listener at the page's own address. lattice-node's homelab image does this.
+
 You can add more nodes under **All nodes**. Each one is reached by its own
 URL and token.
 

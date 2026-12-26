@@ -107,6 +107,22 @@ const CURRENT_KEY = 'lattice.dashboard.current';
 function loadNodes() {
   return lget(NODES_KEY, []).filter((n) => n && n.url);
 }
+/** The nodes this page's host lists beside it in nodes.json, for a page served
+ *  with its node: [{ name, url, tokenHint }], a url relative to the page. */
+async function servedNodes() {
+  let list;
+  try {
+    const res = await fetch('nodes.json', { cache: 'no-store' });
+    list = res.ok ? await res.json() : [];
+  } catch { list = []; }
+  return (Array.isArray(list) ? list : []).filter((n) => n && n.url).map((n) => {
+    const url = new URL(n.url, location.href).href.replace(/\/+$/, '');
+    return { id: `served:${url}`, name: n.name || new URL(url).host, url, tokenHint: n.tokenHint, served: true };
+  });
+}
+/** Whether the node is reached at this page's own address, which the node
+ *  need not list as an allowed origin. */
+const sameOrigin = (n) => new URL(n.url).origin === location.origin;
 function saveNodes() {
   lset(NODES_KEY, state.nodes.map((n) => ({ id: n.id, name: n.name, url: n.url, remember: !!n.remember, token: n.remember ? n.token : undefined })));
   sset(SESSION_TOKENS, Object.fromEntries(state.nodes.filter((n) => n.token && !n.remember).map((n) => [n.id, n.token])));
@@ -139,6 +155,8 @@ async function api(node, path, { method = 'GET', body, text = false, contentType
     err.timedOut = !!(e && e.name === 'TimeoutError');
     throw err;
   }
+  // A proxy in front of the node answers these when the node does not.
+  if (res.status === 502 || res.status === 504) throw new ApiError(0, 'The node could not be reached.');
   const bodyText = await res.text();
   let data = bodyText;
   if (!text) { try { data = bodyText ? JSON.parse(bodyText) : null; } catch { data = bodyText; } }
@@ -610,7 +628,7 @@ function addNodeForm(first) {
     <div><button class="primary" type="submit">${first ? 'Connect' : 'Add node'}</button></div>
   </form>`;
 }
-const tokenHelp = () => html`<details><summary>Where do I get a token?</summary>
+const tokenHelp = (n) => n && n.tokenHint ? html`<details><summary>Where do I get a token?</summary><p class="mt-2">${n.tokenHint}</p></details>` : html`<details><summary>Where do I get a token?</summary>
     <p class="mt-2">On the node's machine, make one (an admin token can change settings; a read token can only look):</p>
     <pre class="cmd">lattice tokens create dashboard --role admin --root &lt;root&gt;</pre>
     <p class="mt-2">For a node's loopback RPC port, its cookie works as the token. It changes every time the node restarts:</p>
@@ -642,8 +660,8 @@ function paintSignIn() {
       <input id="token" type="password" required spellcheck="false" autocapitalize="off" placeholder="64 hexadecimal characters">
     </div>
     <label class="check"><input type="checkbox" id="remember" ${raw(n.remember ? 'checked' : '')}> Remember on this device</label>
-    <div class="inline"><button class="primary" type="submit">Sign in</button>${state.nodes.length > 1 ? html`<select data-switch aria-label="Another node">${state.nodes.map((o) => html`<option value="${o.id}" ${raw(o.id === n.id ? 'selected' : '')}>${o.name}</option>`)}</select>` : ''}<button type="button" class="quiet" data-forget="${n.id}">Remove this node</button></div>
-    ${tokenHelp()}
+    <div class="inline"><button class="primary" type="submit">Sign in</button>${state.nodes.length > 1 ? html`<select data-switch aria-label="Another node">${state.nodes.map((o) => html`<option value="${o.id}" ${raw(o.id === n.id ? 'selected' : '')}>${o.name}</option>`)}</select>` : ''}${n.served ? '' : html`<button type="button" class="quiet" data-forget="${n.id}">Remove this node</button>`}</div>
+    ${tokenHelp(n)}
   </form></div>`.s;
   $('#token').focus();
 }
@@ -681,9 +699,9 @@ function signOutAll() {
       for (const key of Object.keys(area)) if (key.startsWith('lattice.dashboard.')) area.removeItem(key);
     } catch { /* storage off */ }
   }
-  state.nodes = loadNodes();
+  state.nodes = state.nodes.filter((n) => n.served).map((n) => ({ ...n, token: null, remember: false }));
   state.snaps = {}; state.timers = {}; state.failures = {};
-  state.current = null;
+  state.current = state.nodes.length ? state.nodes[0].id : null;
   $('#app').innerHTML = '';
   location.hash = '#/';
   paint(true);
@@ -1492,6 +1510,7 @@ VIEWS.access = {
 };
 function originsSentence(s) {
   const list = mergedSpec(s).operatorAllowedOrigins || [];
+  if (sameOrigin(node())) return `This page is served at the node's own address, so it needs no listing.${list.length ? ` Dashboards at ${list.join(', ')} may connect too.` : ''}`;
   return list.length ? `Dashboards at ${list.join(', ')} may connect.` : 'No dashboard is listed; a browser page cannot connect.';
 }
 async function loadTokens() {
@@ -1523,7 +1542,7 @@ VIEWS.danger = {
       </section>
       <section aria-labelledby="st-h" class="ruled">
         <h2 id="st-h">Stop the node</h2>
-        <p class="prose">The node exits and its process manager leaves it stopped. This page can't start it again: start it on its machine (<code>lattice up</code>, or its service).</p>
+        <p class="prose">The node exits and its process manager leaves it stopped. This page can't start it again: start it on its machine (<code>lattice up</code>, its service or its container).</p>
         <div><button type="button" class="danger" data-stop ${disabledUnless('POST /stop', 'stop the node')}>Stop…</button></div>
       </section>
       <section aria-labelledby="wp-h" class="ruled">
@@ -1567,7 +1586,7 @@ VIEWS.nodes = {
         <p class="prose small">The node must list this page's address, <code>${location.origin}</code>, as an allowed origin (<code>operatorAllowedOrigins</code>, or <code>rpcAllowedOrigins</code> for a loopback RPC port).</p>
         ${addNodeForm(false)}
       </section>
-      ${state.nodes.length ? html`<section aria-labelledby="rm-h"><h2 id="rm-h">Remove a node from this browser</h2><ul class="list">${state.nodes.map((n) => html`<li><span class="grow">${n.name}</span><button type="button" class="small" data-forget="${n.id}">Remove</button></li>`)}</ul>
+      ${state.nodes.length ? html`<section aria-labelledby="rm-h"><h2 id="rm-h">Remove a node from this browser</h2><ul class="list">${state.nodes.filter((n) => !n.served).map((n) => html`<li><span class="grow">${n.name}</span><button type="button" class="small" data-forget="${n.id}">Remove</button></li>`)}</ul>
         <p class="mt-1"><button type="button" data-signout-all>Sign out of all nodes</button></p><p class="soft small">Forgets every node and token this browser kept for the dashboard.</p></section>` : ''}`;
   },
 };
@@ -1662,7 +1681,7 @@ async function restartFlow({ wipe = false } = {}) {
 
 async function stopFlow() {
   const n = node();
-  if (!await dialog({ title: `Stop ${n.name}?`, body: html`<p class="soft">It exits and stays stopped: this page can't start it again. Start it on its machine with <code>lattice up</code> or its service.</p>`, confirm: 'Stop', danger: true, typed: n.name })) return;
+  if (!await dialog({ title: `Stop ${n.name}?`, body: html`<p class="soft">It exits and stays stopped: this page can't start it again. Start it on its machine: <code>lattice up</code>, its service or its container.</p>`, confirm: 'Stop', danger: true, typed: n.name })) return;
   const startOf = async () => startMs((await get(n, 'status', { timeout: 2000 })).startedAt);
   const before = await startOf().catch(() => undefined);
   try { await api(n, 'stop', { method: 'POST', body: {} }); } catch (e) { toast(`Stop refused: ${e.message}`); return; }
@@ -1821,11 +1840,18 @@ function switchTo(id) {
 
 // ---------------------------------------------------------------- start
 
-state.nodes = loadNodes();
+(async () => {
+const served = await servedNodes();
+const saved = loadNodes();
+state.nodes = [
+  ...served.map((n) => { const s = saved.find((o) => o.url === n.url); return { ...n, ...(s && { id: s.id, remember: s.remember, token: s.token }) }; }),
+  ...saved.filter((s) => !s.id.startsWith('served:') && !served.some((n) => n.url === s.url)),
+];
 restoreTokens();
 state.current = node(sget(CURRENT_KEY, null)) ? sget(CURRENT_KEY, null) : (state.nodes[0] ? state.nodes[0].id : null);
 state.route = parseRoute();
 for (const n of state.nodes) restoreSnap(n.id);
 paint(true);
 startPolling();
+})();
 })();
