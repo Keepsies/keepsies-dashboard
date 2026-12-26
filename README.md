@@ -1,6 +1,8 @@
-# Lattice dashboard
+# Keepsies dashboard
 
-A web page for running Lattice nodes: chain health, logs, storage, settings,
+The page [Keepsies](https://github.com/keepsies/keepsies) opens for every setting of
+its Lattice node. It began as [lattice-dashboard](https://github.com/0xLattice/lattice-dashboard)
+and works with any Lattice node: chain health, logs, storage, settings,
 hosted chains, tokens, restart, stop and wipe. It is a client of a node's operator API.
 It is three static files (`index.html`, `dashboard.js`, `dashboard.css`) with
 no dependencies and no build step. The node does not serve it.
