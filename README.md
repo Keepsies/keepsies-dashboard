@@ -48,7 +48,7 @@ A page served together with its node can name it in a `nodes.json` beside
 ```
 
 `url` may be relative to the page, for a proxy that serves the node's operator
-listener at the page's own address. lattice-node's homelab image does this.
+listener at the page's own address. Keepsies does this.
 
 You can add more nodes under **All nodes**. Each one is reached by its own
 URL and token.
