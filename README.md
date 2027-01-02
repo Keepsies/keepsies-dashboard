@@ -1,6 +1,6 @@
-# Keepsies dashboard
+# Acorndrop dashboard
 
-The page [Keepsies](https://github.com/keepsies/keepsies) opens for every setting of
+The page [Acorndrop](https://github.com/acorndrop/acorndrop) opens for every setting of
 its Lattice node. It began as [lattice-dashboard](https://github.com/0xLattice/lattice-dashboard)
 and works with any Lattice node: chain health, logs, storage, settings,
 hosted chains, tokens, restart, stop and wipe. It is a client of a node's operator API.
@@ -50,7 +50,7 @@ A page served together with its node can name it in a `nodes.json` beside
 ```
 
 `url` may be relative to the page, for a proxy that serves the node's operator
-listener at the page's own address. Keepsies does this.
+listener at the page's own address. Acorndrop does this.
 
 You can add more nodes under **All nodes**. Each one is reached by its own
 URL and token.
